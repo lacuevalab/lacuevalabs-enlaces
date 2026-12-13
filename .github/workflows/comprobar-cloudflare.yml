@@ -1,0 +1,39 @@
+name: Comprobar Cloudflare Pages
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Comprobar acceso sin publicar
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.request, urllib.error
+          account = os.environ["CF_ACCOUNT_ID"].strip()
+          token = os.environ["CF_TOKEN"].strip()
+          if not re.fullmatch(r"[a-fA-F0-9]{32}", account):
+              sys.exit("Revisa el secreto CLOUDFLARE_ACCOUNT_ID.")
+          if not token or not token.isascii() or not token.isprintable():
+              sys.exit("Revisa el secreto CLOUDFLARE_API_TOKEN.")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+          url = f"https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects"
+          req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+          try:
+              with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as error:
+              sys.exit(f"Cloudflare respondió HTTP {error.code}. Revisa la cuenta y los permisos.")
+          except Exception:
+              sys.exit("No se pudo consultar Cloudflare.")
+          if not data.get("success") or not isinstance(data.get("result"), list):
+              sys.exit("No se pudo confirmar el acceso.")
+          print("Acceso de lectura a Pages confirmado. No se ha probado la escritura.")
+          PY
